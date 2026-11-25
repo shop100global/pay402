@@ -1,34 +1,59 @@
 {
     "name": "@100pay-hq/pay402",
-    "version": "2.0.0",
-    "description": "PAY402 payment protocol middleware for Express",
+    "version": "3.0.0",
+    "description": "PAY402 by 100Pay: sell API calls to AI agents. HTTP 402 payments with 100Pay checkout links, 100Pay wallets over MCP, and x402 (USDC on Base). Express, Next.js and fetch runtimes.",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
     "scripts": {
-        "build": "tsc",
-        "test": "echo \"Error: no test specified\" && exit 1",
-        "prepublishOnly": "npm run build"
+        "build": "rm -rf dist && tsc",
+        "test": "npm run build && node --test test/",
+        "prepublishOnly": "npm test"
     },
     "keywords": [
-        "pay402",
-        "x402",
-        "paywall",
+        "100pay",
+        "402",
         "agentic commerce",
         "ai agent",
-        "payment",
         "crypto",
         "express",
-        "middleware"
+        "marketplace",
+        "mcp",
+        "middleware",
+        "nextjs",
+        "pay402",
+        "payment",
+        "paywall",
+        "x402"
     ],
     "author": "brainyjosh",
     "license": "ISC",
     "devDependencies": {
-        "@types/express": "^4.17.21",
         "@types/node": "^20.11.0",
         "typescript": "^5.3.3"
     },
-    "dependencies": {
-        "axios": "^1.6.5",
-        "x402-express": "^0.7.1"
-    }
+    "dependencies": {},
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./catalog": {
+            "types": "./dist/catalog.d.ts",
+            "default": "./dist/catalog.js"
+        },
+        "./package.json": "./package.json"
+    },
+    "files": [
+        "dist",
+        "README.md",
+        "MIGRATION.md"
+    ],
+    "engines": {
+        "node": ">=18.17"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/shop100global/pay402.git"
+    },
+    "homepage": "https://100pay.co/pay402"
 }

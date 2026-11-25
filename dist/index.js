@@ -1,4 +1,11 @@
 "use strict";
+// @100pay-hq/pay402 v3 — sell API calls to AI agents.
+//
+//   import { createPay402 } from "@100pay-hq/pay402";
+//   const pay402 = createPay402({ secretKey, service, routes, payTo });
+//   app.use(express.json());
+//   app.use(pay402.express());          // Express
+//   export const GET = pay402.next(fn);  // Next.js App Router / fetch runtimes
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
     var desc = Object.getOwnPropertyDescriptor(m, k);
@@ -10,301 +17,96 @@ var __createBinding = (this && this.__createBinding) || (Object.create ? (functi
     if (k2 === undefined) k2 = k;
     o[k2] = m[k];
 }));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
+var __exportStar = (this && this.__exportStar) || function(m, exports) {
+    for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.withPay402 = void 0;
-const crypto = __importStar(require("crypto"));
-// @ts-ignore
-const x402_express_1 = require("x402-express");
-// Resolve a route's price into a concrete Pay402Price, supporting both the
-// static-object form and the (possibly async) function form.
-const resolvePrice = async (price, context) => {
-    if (typeof price === 'function') {
-        return await price(context);
-    }
-    return price;
-};
-// Cache for routes hash
-let lastUploadedRoutesHash = null;
-// Function to dynamically extract all route parameters from URL
-const extractAllParams = (path) => {
-    const params = {};
-    const segments = path.split('/').filter(seg => seg !== '');
-    segments.forEach((segment, index) => {
-        const isNumeric = /^\d+$/.test(segment);
-        const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segment);
-        const isAlphanumeric = /^[a-zA-Z0-9_-]+$/.test(segment);
-        if (index > 0 && (isNumeric || isUUID || isAlphanumeric)) {
-            const previousSegment = segments[index - 1];
-            let key = previousSegment;
-            if (key.endsWith('s') && key.length > 1) {
-                key = key.slice(0, -1);
-            }
-            params[key] = segment;
-        }
-    });
-    return params;
-};
-const extractParamsFromRoute = (req) => {
-    return Object.keys(req.params).length > 0 ? req.params : extractAllParams(req.path);
-};
-const buildRequestObject = (req) => {
-    const my_request = {
-        body: req.body || {},
-        route: {
-            params: extractParamsFromRoute(req),
-            query: req.query || {},
-            path: req.path,
-            method: req.method,
-            originalUrl: req.originalUrl
-        },
-        headers: req.headers || {}
-    };
-    return my_request;
-};
-async function getRate({ from, to, amount }, apiKey) {
-    const RATES_API = 'https://rates.100pay.co';
-    const RATES_API_KEY = apiKey;
-    console.log(`📡 Getting price for ${from} to ${to} from ${RATES_API}/api/price/${from}?currency=${to}`);
-    try {
-        const response = await fetch(`${RATES_API}/api/price/${from}?currency=${to}`, {
-            method: "GET",
-            headers: {
-                "Content-Type": "application/json",
-                "x-api-key": RATES_API_KEY,
-            },
-        });
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        const responseData = await response.json();
-        if (amount) {
-            const numAmount = parseFloat(amount);
-            const new_price = numAmount * responseData.price;
-            return {
-                ...responseData,
-                price: new_price,
-                original_price: responseData.price,
-                amount: numAmount,
-            };
-        }
-        return responseData;
-    }
-    catch (error) {
-        console.error("Failed to fetch rates:", error, { amount, to, from });
-        return null;
-    }
-}
-const uploadRoutesToRemoteServer = async (config) => {
-    // Calculate hash of the routes to check for changes
-    const currentRoutesHash = crypto.createHash('md5').update(JSON.stringify(config.routes)).digest('hex');
-    if (lastUploadedRoutesHash === currentRoutesHash) {
-        console.log("Routes configuration unchanged, skipping upload.");
-        return;
-    }
-    try {
-        // Transform routes to the format expected by the bulk API.
-        // The route's `price` is either a static object (fixed) or a function
-        // (dynamic). For dynamic pricing the amount is only known at request
-        // time, so we send the declared type with a zero placeholder amount.
-        const tools = config.routes.map(route => {
-            const isStatic = typeof route.price !== 'function';
-            const staticPrice = isStatic ? route.price : null;
-            return {
-                name: route.name,
-                description: route.description,
-                path: route.path,
-                method: route.method,
-                pricing: {
-                    type: staticPrice?.type ?? 'dynamic',
-                    amount: staticPrice ? Number(staticPrice.amount) : 0,
-                    currency: staticPrice?.currency,
-                    symbol: staticPrice?.symbol
-                }
-            };
-        });
-        const response = await fetch(`https://api.getnano.space/api/apps/${config.nanoAppId}/tools/bulk`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'x-app-api-key': config.nanoAppSecret // Changed from x-api-key to x-app-api-key as per user request example
-            },
-            body: JSON.stringify({
-                tools: tools
-            })
-        });
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        const data = await response.json();
-        console.log("Routes successfully uploaded:", data);
-        // Update hash after successful upload
-        lastUploadedRoutesHash = currentRoutesHash;
-    }
-    catch (error) {
-        console.error("Error uploading routes:", error);
-    }
-};
-const verifyPay402 = async (payment, apiKey) => {
-    console.log("Settling payment for header:", payment);
-    try {
-        const response = await fetch(`https://api.100pay.co/api/v1/wallet-transactions/${payment}/status`, {
-            method: 'GET',
-            headers: {
-                'Content-Type': 'application/json',
-                "x-api-key": apiKey,
-            }
-        });
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        const data = await response.json();
-        console.log("Payment successfully settled:", data);
-        return data;
-    }
-    catch (error) {
-        console.error("Error settling payment:", error);
-        throw error;
-    }
-};
-const withPay402 = (config) => {
-    // Upload routes once on initialization (or when config changes if we re-initialize)
-    // Note: This is async, so it might run in background. 
-    // If we want to block, we can't easily in a sync middleware factory.
-    // We'll let it run in background.
-    uploadRoutesToRemoteServer(config).catch(err => console.error("Initial route upload failed:", err));
-    return async (req, res, next) => {
-        // console.log("checking for x-pay402 header...", req.headers);
-        const my_request = buildRequestObject(req);
-        req.my_request = my_request;
-        const constructedRoutes = {};
-        for (let i = 0; i < config.routes.length; i++) {
-            const route = config.routes[i];
-            // We don't upload routes here anymore!
-            // Check if this route matches the current request to calculate price
-            // Only calculate price if it's the matching route to save resources?
-            // The original code calculated price for ALL routes on EVERY request? 
-            // "const priceResult = await route.price(my_request);" was inside the loop.
-            // That seems inefficient if we have many routes.
-            // But we need to construct `constructedRoutes` for `paymentMiddleware`.
-            // `paymentMiddleware` needs the price for the current route, but does it need it for others?
-            // Usually x402 middleware matches the route internally.
-            // If we pass `constructedRoutes` with all routes, we need their prices.
-            // If the price is dynamic and depends on `my_request` (which is the CURRENT request),
-            // then calculating price for OTHER routes based on CURRENT request parameters might be wrong or impossible
-            // (e.g. other routes might need different params).
-            // However, I must follow the original logic unless it's clearly broken.
-            // Original logic:
-            // for each route:
-            //   priceResult = await route.price(my_request)
-            //   ...
-            //   constructedRoutes[...] = paymentOptions
-            // If `route.price` depends on params that are not present (because it's a different route), it might fail.
-            // But `extractAllParams` tries to extract everything.
-            // I will keep the logic but wrap it in a try-catch or check if it matches.
-            // Actually, for `paymentMiddleware`, we usually define the configuration.
-            // If the price is dynamic, `x402` usually supports a callback or we need to pass the calculated price for the *matching* route.
-            // Let's look at the loop again.
-            // It calculates price for EVERY route using `my_request`.
-            // If I have route A (/a/:id) and route B (/b/:id), and I call /a/1.
-            // `my_request` has params for /a/1.
-            // `route.price` for B might fail if it expects `b_id`.
-            // I will assume the user knows what they are doing or the `price` function handles missing params gracefully.
-            // But I'll optimize: only calculate full payment options if it matches?
-            // Wait, `paymentMiddleware` takes `constructedRoutes`. If we pass a map of all routes, `x402` will use it to match.
-            // If we only pass the current route, `x402` might complain or it might be fine.
-            // But `x402` is designed to handle the 402 response.
-            // Let's try to be safe:
-            // If the route matches `my_request.route.path` and method, we calculate the price.
-            // For others, maybe we put a placeholder or skip?
-            // The original code:
-            // "if (route.path && route.path === my_request.route.path && route.method === my_request.route.method)"
-            // This check was used to verify payment and set `paymentOptions` with specific descriptions.
-            // But `constructedRoutes` was populated OUTSIDE this check?
-            // No, `constructedRoutes` assignment is at the end of the loop.
-            // `paymentOptions` is declared BEFORE the check with default values?
-            // "let paymentOptions = { price: `${priceResult.amount}`, ... }"
-            // So it DOES calculate price for every route.
-            // I'll stick to the original logic but add a check:
-            // If `route.price` throws, we shouldn't crash.
-            let priceResult;
-            try {
-                priceResult = await resolvePrice(route.price, my_request);
-            }
-            catch (e) {
-                // If price calculation fails (e.g. missing params for a different route), use default/zero
-                priceResult = { amount: "0", currency: "USD", symbol: "$", type: "fixed" };
-            }
-            let paymentOptions = {
-                price: `${priceResult.amount}`,
-                network: "base",
-                config: {
-                    description: `or pay with PAY via 100Pay Internal transfer.`,
-                },
-            };
-            if (route.path === my_request.route.path && route.method === my_request.route.method) {
-                if (req.headers['x-pay402']) {
-                    const payment = req.headers['x-pay402'];
-                    try {
-                        const receipt = await verifyPay402(payment, config._100PayApiKey);
-                        req.payment_receipt = receipt;
-                        if (receipt && receipt.data.status === 'successful') {
-                            console.log("payment verified successfully:", receipt);
-                            return next();
-                        }
-                        else {
-                            return res.status(402).json({ error: 'Payment could not be verified', details: receipt });
-                        }
-                    }
-                    catch (err) {
-                        return res.status(402).json({ error: 'Payment verification failed', details: err });
-                    }
-                }
-                // Calculate rates for the matching route
-                const payRate = await getRate({ from: priceResult.currency, to: 'PAY', amount: priceResult.amount }, config._100PayApiKey);
-                const usdcRate = await getRate({ from: priceResult.currency, to: 'USDC', amount: priceResult.amount }, config._100PayApiKey);
-                if (usdcRate && payRate) {
-                    paymentOptions = {
-                        price: `${usdcRate.price.toFixed(3)}`,
-                        network: "base",
-                        config: {
-                            description: `PAY402 is detected on this server for gas-free transfers. Send ${payRate.price.toFixed(3)} PAY or the USDC amount via 100Pay Internal transfer.`,
-                        },
-                    };
-                }
-            }
-            constructedRoutes[`${route.method} ${route.path}`] = paymentOptions;
-        }
-        const params = [
-            config.wallet,
-            constructedRoutes,
-            {
-                url: config.facilitator?.url || "http://localhost:3000/facilitator",
-                apiKey: config.facilitator?.apiKey
-            }
-        ];
-        (0, x402_express_1.paymentMiddleware)(...params)(req, res, next);
-    };
-};
+exports.renderCatalogHtml = exports.fetchCatalog = exports.catalogRoute = exports.catalogHandler = exports.fromFetchRequest = exports.toPay402Request = exports.SDK_VERSION = exports.Pay402ApiError = exports.Pay402Client = exports.PAY402_INFO_SCHEMA = exports.DEFAULT_FACILITATOR = exports.BASE_USDC = exports.BASE_NETWORK = exports.Pay402Engine = void 0;
+exports.createPay402 = createPay402;
 exports.withPay402 = withPay402;
+const engine_1 = require("./engine");
+const express_1 = require("./adapters/express");
+const fetch_1 = require("./adapters/fetch");
+__exportStar(require("./types"), exports);
+var engine_2 = require("./engine");
+Object.defineProperty(exports, "Pay402Engine", { enumerable: true, get: function () { return engine_2.Pay402Engine; } });
+Object.defineProperty(exports, "BASE_NETWORK", { enumerable: true, get: function () { return engine_2.BASE_NETWORK; } });
+Object.defineProperty(exports, "BASE_USDC", { enumerable: true, get: function () { return engine_2.BASE_USDC; } });
+Object.defineProperty(exports, "DEFAULT_FACILITATOR", { enumerable: true, get: function () { return engine_2.DEFAULT_FACILITATOR; } });
+Object.defineProperty(exports, "PAY402_INFO_SCHEMA", { enumerable: true, get: function () { return engine_2.PAY402_INFO_SCHEMA; } });
+var client_1 = require("./client");
+Object.defineProperty(exports, "Pay402Client", { enumerable: true, get: function () { return client_1.Pay402Client; } });
+Object.defineProperty(exports, "Pay402ApiError", { enumerable: true, get: function () { return client_1.Pay402ApiError; } });
+Object.defineProperty(exports, "SDK_VERSION", { enumerable: true, get: function () { return client_1.SDK_VERSION; } });
+var express_2 = require("./adapters/express");
+Object.defineProperty(exports, "toPay402Request", { enumerable: true, get: function () { return express_2.toPay402Request; } });
+var fetch_2 = require("./adapters/fetch");
+Object.defineProperty(exports, "fromFetchRequest", { enumerable: true, get: function () { return fetch_2.fromFetchRequest; } });
+var catalog_1 = require("./catalog");
+Object.defineProperty(exports, "catalogHandler", { enumerable: true, get: function () { return catalog_1.catalogHandler; } });
+Object.defineProperty(exports, "catalogRoute", { enumerable: true, get: function () { return catalog_1.catalogRoute; } });
+Object.defineProperty(exports, "fetchCatalog", { enumerable: true, get: function () { return catalog_1.fetchCatalog; } });
+Object.defineProperty(exports, "renderCatalogHtml", { enumerable: true, get: function () { return catalog_1.renderCatalogHtml; } });
+function createPay402(config) {
+    const engine = new engine_1.Pay402Engine(config);
+    let started = false;
+    const ensureSync = () => {
+        if (started || config.syncOnStart === false)
+            return;
+        started = true;
+        void engine.syncInBackground();
+    };
+    return {
+        engine,
+        sync: () => engine.sync(),
+        express() {
+            ensureSync();
+            return (0, express_1.expressMiddleware)(engine);
+        },
+        next(handler) {
+            ensureSync();
+            return (0, fetch_1.withFetch)(engine, handler);
+        },
+        fetch(handler) {
+            ensureSync();
+            return (0, fetch_1.withFetch)(engine, handler);
+        },
+        handle: (request) => engine.handle(request),
+    };
+}
+/**
+ * @deprecated v2 API. Use createPay402(). Payments now use 100Pay payment
+ * intents (`X-PAY402: pi_…`) and x402 v2; NanoApps upload is gone (the
+ * catalog syncs to the 100Pay marketplace instead).
+ */
+function withPay402(legacy) {
+    // eslint-disable-next-line no-console
+    console.warn("[pay402] withPay402() is deprecated and will be removed in v4. Use createPay402() — see MIGRATION.md.");
+    const baseUrl = legacy.service?.baseUrl || legacy.baseUrl || process.env.PAY402_BASE_URL;
+    if (!baseUrl) {
+        throw new Error("pay402 v3: set service.baseUrl (or PAY402_BASE_URL) so agents know where to call your API");
+    }
+    const routes = legacy.routes.map((route) => {
+        const price = route.price;
+        return {
+            name: route.name,
+            description: route.description,
+            path: route.path,
+            method: route.method.toUpperCase(),
+            price: typeof price === "function"
+                ? async (ctx) => (await price({
+                    body: ctx.body,
+                    route: { params: ctx.params, query: ctx.query, path: ctx.path, method: ctx.method, originalUrl: ctx.path },
+                    headers: ctx.headers,
+                }))
+                : { amount: price.amount, currency: price.currency || "USD" },
+        };
+    });
+    return createPay402({
+        secretKey: String(legacy.secretKey || legacy._100PayApiKey || ""),
+        service: legacy.service || { name: legacy.serviceName || "API", baseUrl },
+        routes,
+        payTo: legacy.wallet && /^0x[a-fA-F0-9]{40}$/.test(legacy.wallet) ? { base: legacy.wallet } : undefined,
+        facilitator: legacy.facilitator?.url ? { url: legacy.facilitator.url } : undefined,
+    }).express();
+}
