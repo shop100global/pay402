@@ -69,11 +69,13 @@ export declare class Pay402Engine {
     private syncPromise;
     sellerSlug: string | null;
     lastSync: SyncResult | null;
+    /** x402 payout address learned from 100Pay (sync and intent responses). */
+    private remotePayTo;
     constructor(config: Pay402Config);
     catalogPayload(): {
         acceptPay?: boolean | undefined;
         payTo?: {
-            base: string | null;
+            base: string;
         } | undefined;
         service: import("./types").Pay402ServiceInfo;
         endpoints: {
@@ -110,6 +112,14 @@ export declare class Pay402Engine {
         params: Record<string, string>;
     } | null;
     private resolvePrice;
+    /** Keep the payout address 100Pay reports (null when x402 payouts are off). */
+    private rememberPayTo;
+    /**
+     * Base address for x402 payouts: `config.payTo.base` when set in code,
+     * otherwise the 100Pay USDC wallet linked in the dashboard (learned at sync
+     * and refreshed with every payment intent).
+     */
+    payToBase(): string | null;
     x402Requirements(price: {
         amount: string;
         currency: string;

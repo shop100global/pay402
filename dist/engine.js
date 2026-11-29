@@ -6,7 +6,8 @@
 //    with 100Pay) or with an x402 `PAYMENT-SIGNATURE` (verified and settled
 //    by the facilitator before the handler runs);
 //  - respond 402: unpaid. The response carries an x402 v2 PaymentRequired
-//    (header + body) with USDC-on-Base requirements when payTo.base is set,
+//    (header + body) with USDC-on-Base requirements when x402 payouts are on
+//    (payTo.base in code, or the USDC wallet linked in the 100Pay dashboard),
 //    and a `pay402` extension with a 100Pay payment intent (1-hour checkout
 //    link, status URL, quotes) for agents without a crypto wallet;
 //  - skip: not a priced route.
@@ -46,6 +47,8 @@ class Pay402Engine {
         this.syncPromise = null;
         this.sellerSlug = null;
         this.lastSync = null;
+        /** x402 payout address learned from 100Pay (sync and intent responses). */
+        this.remotePayTo = null;
         if (!config || typeof config !== "object")
             throw new Error("pay402: config is required");
         if (!config.service?.name || !config.service?.baseUrl) {
@@ -105,7 +108,9 @@ class Pay402Engine {
             }),
             mode: "replace",
             sdkVersion: client_1.SDK_VERSION,
-            ...(this.config.payTo?.base !== undefined ? { payTo: { base: this.config.payTo.base || null } } : {}),
+            // Only an address set in code is sent; otherwise the USDC wallet linked
+            // in the 100Pay dashboard stays in charge of x402 payouts.
+            ...(this.config.payTo?.base ? { payTo: { base: this.config.payTo.base } } : {}),
             ...(typeof this.config.acceptPay === "boolean" ? { acceptPay: this.config.acceptPay } : {}),
         };
     }
@@ -114,6 +119,7 @@ class Pay402Engine {
         const result = await this.client.sync(this.catalogPayload());
         this.lastSync = result;
         this.sellerSlug = result.seller?.slug || null;
+        this.rememberPayTo(result.seller?.payTo);
         const verb = result.unchanged ? "unchanged" : "synced";
         this.log.info(`PAY402 ${verb} ${result.service?.endpointCount ?? this.routes.length} endpoints → seller "${this.sellerSlug}" (${result.seller?.marketplaceUrl || "marketplace"})`);
         for (const warning of result.warnings || [])
@@ -185,8 +191,23 @@ class Pay402Engine {
             bodyHash: dynamic ? await (0, util_1.sha256Hex)((0, util_1.stableStringify)(req.body ?? null)) : null,
         };
     }
+    /** Keep the payout address 100Pay reports (null when x402 payouts are off). */
+    rememberPayTo(payTo) {
+        if (!payTo || !("base" in payTo))
+            return;
+        const base = payTo.base;
+        this.remotePayTo = typeof base === "string" && /^0x[a-fA-F0-9]{40}$/.test(base) ? base : null;
+    }
+    /**
+     * Base address for x402 payouts: `config.payTo.base` when set in code,
+     * otherwise the 100Pay USDC wallet linked in the dashboard (learned at sync
+     * and refreshed with every payment intent).
+     */
+    payToBase() {
+        return this.config.payTo?.base || this.remotePayTo;
+    }
     x402Requirements(price) {
-        const payTo = this.config.payTo?.base;
+        const payTo = this.payToBase();
         if (!payTo || !USD_PEGGED.has(price.currency))
             return null;
         return {
@@ -373,6 +394,7 @@ class Pay402Engine {
                     bodyHash: price.bodyHash,
                     payerEmail,
                 });
+                this.rememberPayTo(intent.payTo);
                 this.intentCache.set(cacheKey, { intent, at: now });
                 if (this.intentCache.size > INTENT_CACHE_MAX) {
                     this.intentCache.delete(this.intentCache.keys().next().value);
