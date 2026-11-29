@@ -12,7 +12,7 @@ Agents pay in one of three ways:
 
 Your endpoints and prices are also listed in the public marketplace at **[100pay.co/marketplace](https://100pay.co/marketplace)**, where people and AI agents can find them.
 
-- Payments land in your 100Pay balance (PAY, USDT, USDC) or your Base address (x402)
+- Payments land in your 100Pay balance (PAY, USDT, USDC); x402 payments in USDC on Base go to your 100Pay USDC wallet
 - Optional PAY acceptance, with a discount for buyers who pay in PAY
 - Express, Next.js (App Router), Hono, Bun and Cloudflare Workers
 - No runtime dependencies. Node ≥ 18.17
@@ -29,8 +29,9 @@ In the [100Pay dashboard](https://dashboard.100pay.co/pay402), open **PAY402 →
 
 ```bash
 PAY402_SECRET_KEY=p402_sk_...
-PAY402_PAYTO_BASE=0xYourBaseAddress   # optional: receive x402 USDC on Base
 ```
+
+To also accept **x402** payments (USDC on Base), open **PAY402 → x402 payouts** in the dashboard and click **Create USDC wallet** (or confirm the USDC wallet you already have). The SDK picks the address up from 100Pay, so there's nothing to configure in code.
 
 An app secret key (`LIVE;SK;…`) also works, but a PAY402 key is safer.
 
@@ -50,7 +51,6 @@ export const pay402 = createPay402({
     tags: ["weather", "forecast"],
     docsUrl: "https://acme.com/docs",
   },
-  payTo: { base: process.env.PAY402_PAYTO_BASE }, // optional (x402)
   acceptPay: true,                                // accept 100Pay wallets & PAY
   routes: [
     {
@@ -194,7 +194,7 @@ To have 100Pay email the checkout link to the user, the agent sends `X-PAY402-Pa
 - **x402**: the middleware checks the payment matches the requirement exactly, then has the facilitator (default `https://facilitator.100pay.co`) verify and settle it **before** your handler runs. The settlement is returned in `PAYMENT-RESPONSE`.
 - **Failures:**
   - If your price function throws, the request gets a 500. It is never served for free.
-  - If 100Pay is unreachable, the agent gets a 503 with `Retry-After`, or the x402 option alone when `payTo.base` is set.
+  - If 100Pay is unreachable, the agent gets a 503 with `Retry-After`, or the x402 option alone when x402 payouts are on.
 
 ## API
 
@@ -204,7 +204,7 @@ To have 100Pay email the checkout link to the user, the agent sends `X-PAY402-Pa
 | `config.secretKey` | `p402_sk_…` (recommended) or `LIVE;SK;…` |
 | `config.service` | `{ name, baseUrl, description?, key?, docsUrl?, category?, tags? }` |
 | `config.routes[]` | `{ method, path, name, description?, price, priceRange?, inputSchema?, outputSchema?, mimeType? }` |
-| `config.payTo.base` | EVM address for USDC on Base (x402). Omit it to offer 100Pay payments only |
+| `config.payTo.base` | Optional override: an EVM address of your own for x402 (USDC on Base). Omit it to use the 100Pay USDC wallet linked in the dashboard; with neither, only 100Pay payments are offered |
 | `config.acceptPay` | Accept 100Pay wallet and PAY payments (default `true`) |
 | `config.facilitator` | `{ url?, headers? }` (default `https://facilitator.100pay.co`) |
 | `config.syncOnStart` | Sync the catalog when the first adapter is created (default `true`) |

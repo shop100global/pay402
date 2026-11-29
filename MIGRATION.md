@@ -9,7 +9,7 @@ v3 replaces v2's payment check. In v2, an `x-pay402` header held a 100Pay wallet
 | `withPay402(config)` | `createPay402(config).express()` (`withPay402` remains as a deprecated shim) |
 | `_100PayApiKey` | `secretKey`: a PAY402 key (`p402_sk_…`, recommended) or an app secret key |
 | `nanoAppId`, `nanoAppSecret` | Removed. The catalog syncs to the 100Pay marketplace, not NanoApps |
-| `wallet` | `payTo: { base: "0x…" }` |
+| `wallet` | x402 payouts go to your 100Pay USDC wallet (dashboard → PAY402 → x402 payouts). `payTo: { base: "0x…" }` overrides it with an address of your own |
 | `network` | Removed. x402 is Base mainnet (`eip155:8453`) USDC |
 | `x-pay402: <wallet transaction id>` | `X-PAY402: pi_…` (a payment intent id from the 402 response) |
 | Price `{ amount, currency, symbol, type }` | Price `{ amount, currency }`. `symbol` and `type` are ignored; a function price is "dynamic" |
@@ -34,14 +34,14 @@ v3 replaces v2's payment check. In v2, an `x-pay402` header held a 100Pay wallet
 +const pay402 = createPay402({
 +  secretKey: process.env.PAY402_SECRET_KEY!,
 +  service: { name: "My API", baseUrl: "https://api.example.com" },
-+  payTo: { base: "0x…" },
 +  routes: [{ name, description, path: "/api/search", method: "GET", price: { amount: "0.01", currency: "USD" } }],
 +});
 +app.use(express.json());
 +app.use(pay402.express());
 ```
 
-4. Optionally add a `/402` page with `catalogHandler` (see the README).
+4. To keep accepting x402 (USDC on Base), open PAY402 → x402 payouts in the dashboard and create or confirm your USDC wallet. To keep paying out to your old `wallet` address instead, set `payTo: { base: "0x…" }`.
+5. Optionally add a `/402` page with `catalogHandler` (see the README).
 
 ## Deprecation of the v2 payment check
 

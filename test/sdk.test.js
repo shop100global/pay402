@@ -38,7 +38,7 @@ function intentView(id, overrides = {}) {
 }
 
 /** Fake 100Pay + facilitator. Records every call. */
-function fakeNetwork({ apiDown = false, redeem = {}, verify = { isValid: true, payer: "0xpayer" }, settle } = {}) {
+function fakeNetwork({ apiDown = false, redeem = {}, verify = { isValid: true, payer: "0xpayer" }, settle, remotePayTo } = {}) {
   const calls = [];
   let n = 0;
   const fetchImpl = async (url, init = {}) => {
@@ -60,7 +60,10 @@ function fakeNetwork({ apiDown = false, redeem = {}, verify = { isValid: true, p
     if (apiDown) return json(503, { code: "DOWN", message: "down" });
     if (url.endsWith("/pay402/services/sync")) {
       return json(200, {
-        seller: { slug: "acme", payId: "P1", verified: true, marketplaceUrl: "m", catalogUrl: "c" },
+        seller: {
+          slug: "acme", payId: "P1", verified: true, marketplaceUrl: "m", catalogUrl: "c",
+          ...(remotePayTo !== undefined ? { payTo: { base: remotePayTo.value ?? null } } : {}),
+        },
         service: { id: "svc_1", slug: "acme-api", endpointCount: body.endpoints.length, marketplaceUrl: "m" },
         created: body.endpoints.length,
         updated: 0,
@@ -69,7 +72,9 @@ function fakeNetwork({ apiDown = false, redeem = {}, verify = { isValid: true, p
         warnings: [],
       });
     }
-    if (url.endsWith("/pay402/intents")) return json(201, intentView(`pi_test${++n}`));
+    if (url.endsWith("/pay402/intents")) {
+      return json(201, intentView(`pi_test${++n}`, remotePayTo !== undefined ? { payTo: { base: remotePayTo.value ?? null } } : {}));
+    }
     const redeemMatch = url.match(/\/pay402\/intents\/(pi_[^/]+)\/redeem$/);
     if (redeemMatch) {
       const id = redeemMatch[1];
@@ -449,6 +454,50 @@ test("catalog helpers: JSON for agents, escaped HTML for people", async () => {
   const down = await route(new Request("https://acme.test/402?format=json"));
   assert.equal(down.status, 503);
   assert.equal(typeof renderCatalogHtml, "function");
+});
+
+test("x402 payouts follow the USDC wallet linked in the 100Pay dashboard when code sets no payTo", async () => {
+  const WALLET = "0x2222222222222222222222222222222222222222";
+  const remotePayTo = { value: WALLET };
+  const net = fakeNetwork({ remotePayTo });
+  const pay402 = makePay402(net, { payTo: undefined });
+
+  const sync = await pay402.sync();
+  assert.equal(sync.seller.payTo.base, WALLET);
+  const syncCall = net.calls.find((c) => c.url.endsWith("/pay402/services/sync"));
+  assert.ok(!("payTo" in syncCall.body), "sync must not overwrite the dashboard's payout wallet");
+
+  const first = await runExpress(pay402, { url: "/v1/weather/lagos" });
+  assert.equal(first.res.statusCode, 402);
+  assert.equal(first.res.body.accepts[0].payTo, WALLET);
+
+  // Unlinked in the dashboard: the next intent says so and x402 is no longer offered.
+  remotePayTo.value = null;
+  const second = await runExpress(pay402, { url: "/v1/weather/abuja" });
+  assert.equal(second.res.statusCode, 402);
+  assert.deepEqual(second.res.body.accepts, []);
+  assert.ok(second.res.body.extensions.pay402.info.intentId);
+
+  // Linked again: picked up from the intent response, no restart needed.
+  remotePayTo.value = WALLET;
+  const third = await runExpress(pay402, { url: "/v1/weather/kano" });
+  assert.equal(third.res.body.accepts[0].payTo, WALLET);
+});
+
+test("payTo.base set in code wins over the dashboard wallet and is synced", async () => {
+  const net = fakeNetwork({ remotePayTo: { value: "0x2222222222222222222222222222222222222222" } });
+  const pay402 = makePay402(net);
+  await pay402.sync();
+  const syncCall = net.calls.find((c) => c.url.endsWith("/pay402/services/sync"));
+  assert.equal(syncCall.body.payTo.base, PAY_TO);
+  const unpaid = await runExpress(pay402, { url: "/v1/weather/lagos" });
+  assert.equal(unpaid.res.body.accepts[0].payTo, PAY_TO);
+
+  // An empty env var (payTo: { base: undefined }) means "use the dashboard wallet".
+  const env = makePay402(fakeNetwork({ remotePayTo: { value: null } }), { payTo: { base: undefined } });
+  await env.sync();
+  const none = await runExpress(env, { url: "/v1/weather/lagos" });
+  assert.deepEqual(none.res.body.accepts, []);
 });
 
 test("config validation", () => {

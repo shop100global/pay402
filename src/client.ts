@@ -22,6 +22,8 @@ export interface IntentView extends Omit<Pay402IntentInfo, "version"> {
   amountUsd: string;
   instructions: string;
   deduped?: boolean;
+  /** Where x402 (USDC on Base) payments go: the seller's 100Pay USDC wallet linked in the dashboard. */
+  payTo?: { base: string | null };
 }
 
 export interface RedeemResult {
@@ -40,6 +42,8 @@ export interface SyncResult {
     verified: boolean;
     marketplaceUrl: string;
     catalogUrl: string;
+    /** x402 payout address on Base (the 100Pay USDC wallet linked in the dashboard), if any. */
+    payTo?: { base: string | null };
   };
   service: { id: string; slug: string; endpointCount: number; marketplaceUrl: string };
   created: number;
